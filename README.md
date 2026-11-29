@@ -16,6 +16,12 @@ For help getting started with Flutter development, view the
 [online documentation](https://docs.flutter.dev/), which offers tutorials,
 samples, guidance on mobile development, and a full API reference.
 
+## Running Flutter in Chrome
+Run in Terminal to start Flutter App: 
+```cmd
+flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:8000
+```
+---
 ### Tugas 7
 
 1. Widget tree adalah struktur logika semua elemen UI pada aplikasi. Widget tree akan disusun saat *layout* dan akan digunakan pada saat *rendering* UI aplikasi. Setiap teks, tombol, gambar dan lain-lain adalah widget (node) yang terpasang pada widget tree tersebut. Karena widget tree menggunakan struktur data tree, setiap widget (node) akan memiliki parent dan child. Parent widget akan menampung widget-widget childnya, sedangkan Child widget akan bertugas untuk menampilkan komponen tertentu. Parent widget dapat menampung banyak Child widget dan dapat mengatur bagaimana Child widget ditampilkan.
