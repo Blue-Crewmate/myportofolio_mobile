@@ -1,3 +1,4 @@
+[![CI](https://github.com/Blue-Crewmate/myportofolio_mobile/actions/workflows/main.yaml/badge.svg?branch=main)](https://github.com/Blue-Crewmate/myportofolio_mobile/actions/workflows/main.yaml)
 # Myportofolio_mobile 
 
 ### By Justin Lie - PBP B 26/27
@@ -17,9 +18,13 @@ For help getting started with Flutter development, view the
 samples, guidance on mobile development, and a full API reference.
 
 ## Running Flutter in Chrome
-Run in Terminal to start Flutter App: 
+1. Run Django Webserver locally through terminal (https://github.com/Blue-Crewmate/myportofolio): 
 ```cmd
-flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:8000
+python manage.py runserver
+```
+2. Run in Terminal to start Flutter App: 
+```cmd
+flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:8000 (using Django Local Server)
 ```
 ---
 ### Tugas 7
@@ -84,3 +89,23 @@ Hasil prompt Copilot:
 > showDatePicker() is asynchronous because it opens a dialog and waits for the user to choose a date. The function can’t return a String immediately—the date doesn’t exist yet—so Flutter returns a Future<DateTime?> that completes later. The value is null if the user cancels.
 >
 > _selectEndedAtDate() is Future<void> because it awaits that result, then updates the field and state. It doesn’t return the date to its caller; it handles the selection itself. You could instead declare it as Future<String?> and return the formatted date, but the caller would still need to await it.
+
+### Tugas 9
+
+1. `@JsonSerializable(fieldRename: FieldRename.snake)` dan `@JsonKey(includeToJson: false)` digunakan, alih-alih mengirim objek `Map<String, dynamic>` mentah langsung dari widget karena untuk menjamin type-safety saat memanggil data JSON dari Django. `@JsonSerializable(fieldRename: FieldRename.snake)` memastikan bahwa konvensi nama camel case pada Dart dapat otomatis berubah ke snake case pada Django, sedangkan `@JsonKey(includeToJson: false)` akan mengecualikan variable ID pada Json yang hanya bersifat read-only, sehingga tidak perlu dikirim kembali ke Django. Salah satu bug yang dicegah oleh penggunaan fungsi ini adalah mengirim request untuk edit field ID yang seharusnya tidak boleh berubah.
+
+2. `Future` yang diteruskan ke `FutureBuilder` harus diinitialisasi pada `initState()` karena `initState()` akan hanya dijalankan sekali sehingga pemanggilan API hanya terjadi saat ingin membangun widget, sedangkan fungsi `build()` kana dipanggil terus-menerus sehingg apabila pemanggilan API diletakkan pada fungsi tersebut, web akan menerima banyak sekali request. API_client lebih baik melempar `ApiException` daripada `null` karena dengan menggunakan `ApiExcepetion` kode error yang diterima dari HTTP request akan menjadi jelas sehingga mudah untuk dilakukan debugging.
+
+3. `SessionAuthentication` menyimpan Session ID pada server dan dikirim melalui cookie, sedangkan `TokenAuthentication` menyimpan token yang telah digenerate pada klien dan dikirim melalui header. `myportofolio_mobile` menggunakan `TokenAuthentication` sementara `SessionAuthentication` tetap diaktifkan pada backend Django karena Flutter app tidak dapat menyimpan session cookie browser ataupun CSRF token, sehingga perlu digunakan `TokenAuthentication` untuk memberikan otorisasi pada pengguna. 
+
+4. *build* dan *build_apk* pada Github Workflow digunakan untuk memeriksa apakah projek Flutter yang sudah dibuat dapat dicompile dan dijalankan. *build* memeriksa formatting dari Dart files, melakukan `flutter analyze` untuk memeriksa adanya error, serta mengenerate `*.g.dart` baru dari Dart Models. Di sisi lain, *build_apk* akan memeriksa apakah projek Flutter dapat dicompile dan terhubung benar dengan Django webserver. `*.g.dart` dimasukkan pada `.gitignore` untuk mencegah conflict saat merge. Sebab `*.g.dart` adalah file yang otomatis dibuat oleh `build_runner`, CI hanya perlu memanggil fungsi `dart run build_runner build --delete-conflicting-outputs` untuk membuat file `*.g.dart` yang terkini.
+
+#### AI Disclosure
+
+Pada pengerjaan tugas 9 ini, saya menggunakan Gemini dan Copilot. Saya menggunakan Gemini untuk melakukan debugging pada CI workflow yang error karena settings yang tidak sesuai pada project dan GitHub. Selain Gemini, saya menggunakan Copilot untuk membantu dalam memeriksa apakah kode yang sudah saya buat memang dapat dijalani dengan baik. Salah satu contohnya adalah implementasi tombol "Login" pada homepage. Berikut kutipan prompting AI saya.
+
+Prompt:
+> is the "login" navigation already correct, which when pressed will open the login screen, but if already logged in does nothing, and once logged in the login screen will pop.
+
+Hasil Prompt:
+> It wasn’t fully correct: after `ensureLoggedIn` returned false, the action pushed a second login screen. I removed the duplicate navigation and now rely on `ensureLoggedIn`: it does nothing when already logged in and opens one login screen otherwise, which pops after successful login.
