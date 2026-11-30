@@ -1,5 +1,10 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:myportofolio_mobile/models/experience.dart';
+import 'package:myportofolio_mobile/services/api_client.dart';
+import 'package:myportofolio_mobile/services/auth_state.dart';
 import 'package:myportofolio_mobile/widgets/left_drawer.dart';
+import 'package:myportofolio_mobile/widgets/auth_guard.dart';
+import 'package:provider/provider.dart';
 
 class ExperienceFormPage extends StatefulWidget {
   const ExperienceFormPage({super.key});
@@ -10,22 +15,41 @@ class ExperienceFormPage extends StatefulWidget {
 
 class _ExperienceFormPageState extends State<ExperienceFormPage> {
   final _formKey = GlobalKey<FormState>();
+  bool _isSubmitting = false;
 
   String _experienceName = "";
   String _description = "";
-  String _category = "Internship"; // default
-  String _endedAt = "";
+  String _category = "internship";
+  DateTime _startedAt = DateTime.now().toUtc();
+  DateTime? _endedAt;
   String _thumbnailLink = "";
   final TextEditingController _endedAtController = TextEditingController();
 
-  final List<String> _categories = [
-    'Internship',
-    'Research',
-    'Volunteer',
-    'Part-Time',
-    'Full-Time',
-    'Freelance',
-  ];
+  static const Map<String, String> _categories = {
+    'internship': 'Internship',
+    'research': 'Research',
+    'volunteer': 'Volunteer',
+    'part-time': 'Part-Time',
+    'full-time': 'Full-Time',
+    'freelance': 'Freelance',
+  };
+
+  String? _validateOptionalHttpUrl(String? value) {
+    final trimmedValue = value?.trim() ?? '';
+    if (trimmedValue.isEmpty) {
+      return null;
+    }
+
+    final uri = Uri.tryParse(trimmedValue);
+    if (uri == null ||
+        !uri.hasScheme ||
+        !['http', 'https'].contains(uri.scheme.toLowerCase()) ||
+        uri.host.isEmpty) {
+      return 'Masukkan URL HTTP atau HTTPS yang valid.';
+    }
+
+    return null;
+  }
 
   @override
   void dispose() {
@@ -47,12 +71,145 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
     }
 
     setState(() {
-      _endedAt =
-          '${pickedDate.year.toString().padLeft(4, '0')}-'
-          '${pickedDate.month.toString().padLeft(2, '0')}-'
-          '${pickedDate.day.toString().padLeft(2, '0')}';
-      _endedAtController.text = _endedAt;
+      _endedAt = DateTime.utc(
+        pickedDate.year,
+        pickedDate.month,
+        pickedDate.day,
+      );
+      _endedAtController.text = _formatDate(_endedAt!);
     });
+  }
+
+  String _formatDate(DateTime value) =>
+      '${value.year.toString().padLeft(4, '0')}-'
+      '${value.month.toString().padLeft(2, '0')}-'
+      '${value.day.toString().padLeft(2, '0')}';
+
+  String? _validateEndedAt(String? _) {
+    final endedAt = _endedAt;
+    if (endedAt == null) return null;
+
+    final localStartedAt = _startedAt.toLocal();
+    final startedDate = DateTime.utc(
+      localStartedAt.year,
+      localStartedAt.month,
+      localStartedAt.day,
+    );
+    final endedDate = DateTime.utc(endedAt.year, endedAt.month, endedAt.day);
+
+    if (endedDate.isBefore(startedDate)) {
+      return 'Tanggal berakhir tidak boleh sebelum tanggal mulai.';
+    }
+
+    return null;
+  }
+
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
+
+    _startedAt = DateTime.now().toUtc();
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() {
+      _isSubmitting = true;
+    });
+
+    try {
+      if (!await ensureLoggedIn(context) || !mounted) return;
+
+      var token = context.read<AuthState>().token;
+      if (token == null) {
+        if (!await ensureLoggedIn(context) || !mounted) return;
+        token = context.read<AuthState>().token;
+        if (token == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Sesi login tidak tersedia.')),
+          );
+          return;
+        }
+      }
+
+      final experience = Experience(
+        title: _experienceName.trim(),
+        description: _description.trim(),
+        category: _category,
+        startedAt: _startedAt,
+        endedAt: _endedAt,
+        thumbnail: _thumbnailLink.trim().isEmpty ? null : _thumbnailLink.trim(),
+      );
+
+      await context.read<ApiClient>().createExperience(
+        experience,
+        token: token,
+      );
+      if (!mounted) return;
+
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Pengalaman berhasil ditambahkan!'),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Nama Pengalaman: ${experience.title}'),
+                Text('Deskripsi: ${experience.description}'),
+                Text('Kategori: ${experience.category}'),
+                Text('Started At: ${_formatDate(experience.startedAt)}'),
+                Text(
+                  'Ended At: ${experience.endedAt == null ? '-' : _formatDate(experience.endedAt!)}',
+                ),
+                Text('Tautan Thumbnail: ${experience.thumbnail ?? '-'}'),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              child: const Text('OK'),
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                _formKey.currentState!.reset();
+                setState(() {
+                  _experienceName = '';
+                  _description = '';
+                  _category = _categories.keys.first;
+                  _endedAt = null;
+                  _endedAtController.clear();
+                  _thumbnailLink = '';
+                });
+              },
+            ),
+          ],
+        ),
+      );
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (error.statusCode == 401) {
+        await context.read<AuthState>().logout();
+        if (!mounted) return;
+        await ensureLoggedIn(context);
+        return;
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Gagal menambahkan pengalaman (${error.statusCode}): ${error.message}',
+          ),
+        ),
+      );
+    } on Exception catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal menambahkan pengalaman: $error')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
   }
 
   @override
@@ -132,11 +289,11 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
                     ),
                   ),
                   initialValue: _category,
-                  items: _categories
+                  items: _categories.entries
                       .map(
-                        (category) => DropdownMenuItem(
-                          value: category,
-                          child: Text(category),
+                        (entry) => DropdownMenuItem(
+                          value: entry.key,
+                          child: Text(entry.value),
                         ),
                       )
                       .toList(),
@@ -166,6 +323,7 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
                       onPressed: _selectEndedAtDate,
                     ),
                   ),
+                  validator: _validateEndedAt,
                 ),
               ),
 
@@ -173,6 +331,7 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
               Padding(
                 padding: const EdgeInsets.all(8.0),
                 child: TextFormField(
+                  keyboardType: TextInputType.url,
                   decoration: InputDecoration(
                     hintText: "URL Pengalaman (opsional)",
                     labelText: "Tautan Pengalaman",
@@ -180,6 +339,7 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
                       borderRadius: BorderRadius.circular(5.0),
                     ),
                   ),
+                  validator: _validateOptionalHttpUrl,
                   onChanged: (String? value) {
                     setState(() {
                       _thumbnailLink = value!;
@@ -197,41 +357,7 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
                     style: ButtonStyle(
                       backgroundColor: WidgetStateProperty.all(Colors.indigo),
                     ),
-                    onPressed: () {
-                      if (_formKey.currentState!.validate()) {
-                        showDialog(
-                          context: context,
-                          builder: (context) {
-                            return AlertDialog(
-                              title: const Text(
-                                'Pengalaman berhasil ditambahkan!',
-                              ),
-                              content: SingleChildScrollView(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text('Nama Pengalaman: $_experienceName'),
-                                    Text('Deskripsi: $_description'),
-                                    Text('Kategori: $_category'),
-                                    Text('Ended At: $_endedAt'),
-                                    Text('Tautan Thumbnail: $_thumbnailLink'),
-                                  ],
-                                ),
-                              ),
-                              actions: [
-                                TextButton(
-                                  child: const Text('OK'),
-                                  onPressed: () {
-                                    Navigator.pop(context);
-                                    _formKey.currentState!.reset();
-                                  },
-                                ),
-                              ],
-                            );
-                          },
-                        );
-                      }
-                    },
+                    onPressed: _isSubmitting ? null : _submit,
                     child: const Text(
                       "Save",
                       style: TextStyle(color: Colors.white),
